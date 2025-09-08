@@ -1,0 +1,72 @@
+query GetUserActivities($userAddress: String!, $first: Int!, $skip: Int!) {
+  transactions(where: { user: $userAddress }, first: $first, skip: $skip, orderBy: "timestamp", orderDirection: "desc") {
+    id
+    type
+    amount
+    timestamp
+    txHash
+    blockNumber
+    token {
+      id
+      symbol
+      name
+      decimals
+    }
+    market {
+      id
+      name
+    }
+    user {
+      id
+    }
+  }
+}
+
+query GetRecentActivities($first: Int!) {
+  transactions(first: $first, orderBy: "timestamp", orderDirection: "desc") {
+    id
+    type
+    amount
+    timestamp
+    txHash
+    blockNumber
+    token {
+      id
+      symbol
+      name
+      decimals
+    }
+    market {
+      id
+      name
+    }
+    user {
+      id
+    }
+  }
+}
+
+query GetTransactionDetails($txHash: String!) {
+  transactions(where: { txHash: $txHash }) {
+    id
+    type
+    amount
+    timestamp
+    txHash
+    blockNumber
+    status
+    token {
+      id
+      symbol
+      name
+      decimals
+    }
+    market {
+      id
+      name
+    }
+    user {
+      id
+    }
+  }
+}

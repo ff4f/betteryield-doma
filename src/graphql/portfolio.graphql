@@ -1,0 +1,60 @@
+query GetPortfolioData($userAddress: String!) {
+  user(id: $userAddress) {
+    id
+    totalValueLocked
+    positions {
+      id
+      amount
+      token {
+        id
+        symbol
+        name
+        decimals
+      }
+      market {
+        id
+        name
+        totalSupply
+        totalBorrow
+        supplyRate
+        borrowRate
+      }
+    }
+    transactions {
+      id
+      type
+      amount
+      timestamp
+      txHash
+      token {
+        id
+        symbol
+        name
+      }
+    }
+  }
+}
+
+query GetUserPositions($userAddress: String!) {
+  positions(where: { user: $userAddress }) {
+    id
+    amount
+    side
+    token {
+      id
+      symbol
+      name
+      decimals
+    }
+    market {
+      id
+      name
+      totalSupply
+      totalBorrow
+      supplyRate
+      borrowRate
+    }
+    createdAt
+    updatedAt
+  }
+}

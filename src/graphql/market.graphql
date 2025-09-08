@@ -1,0 +1,75 @@
+query GetMarketListings($first: Int!, $skip: Int!, $orderBy: String, $orderDirection: String) {
+  markets(first: $first, skip: $skip, orderBy: $orderBy, orderDirection: $orderDirection) {
+    id
+    name
+    token {
+      id
+      symbol
+      name
+      decimals
+    }
+    totalSupply
+    totalBorrow
+    supplyRate
+    borrowRate
+    utilizationRate
+    totalValueLocked
+    createdAt
+    updatedAt
+  }
+}
+
+query GetMarketDetails($marketId: String!) {
+  market(id: $marketId) {
+    id
+    name
+    token {
+      id
+      symbol
+      name
+      decimals
+    }
+    totalSupply
+    totalBorrow
+    supplyRate
+    borrowRate
+    utilizationRate
+    totalValueLocked
+    positions {
+      id
+      amount
+      side
+      user {
+        id
+      }
+    }
+    transactions {
+      id
+      type
+      amount
+      timestamp
+      txHash
+      user {
+        id
+      }
+    }
+    createdAt
+    updatedAt
+  }
+}
+
+query GetTopMarkets($first: Int!) {
+  markets(first: $first, orderBy: "totalValueLocked", orderDirection: "desc") {
+    id
+    name
+    token {
+      id
+      symbol
+      name
+    }
+    totalValueLocked
+    supplyRate
+    borrowRate
+    utilizationRate
+  }
+}
