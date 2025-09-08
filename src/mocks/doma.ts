@@ -1,4 +1,5 @@
 import { Listing, Holding, Activity } from '../types/doma';
+import { DomainName, DomainListing, DomainTransaction } from '../lib/graphql';
 
 /**
  * Mock data for Doma Subgraph fallback
@@ -110,6 +111,108 @@ export const mockPortfolio: Holding[] = [
     totalCount: 1,
   },
 ];
+
+// New mock data for GraphQL responses
+export const mockPortfolioData = {
+  names: [
+    {
+      id: '1',
+      name: 'alice.doma',
+      tokenId: '1',
+      ownedBy: 'eip155:97476:0x742d35cc6634c0532925a3b8d4c9db96c4b5da5e',
+      registeredAt: '1704067200',
+      expiresAt: '1735689600',
+      resolver: '0x0000000000000000000000000000000000000000',
+      owner: {
+        id: 'eip155:97476:0x742d35cc6634c0532925a3b8d4c9db96c4b5da5e'
+      }
+    },
+    {
+      id: '6',
+      name: 'myportfolio.doma',
+      tokenId: '6',
+      ownedBy: 'eip155:97476:0x742d35cc6634c0532925a3b8d4c9db96c4b5da5e',
+      registeredAt: '1704240000',
+      expiresAt: '1735776000',
+      resolver: '0x0000000000000000000000000000000000000000',
+      owner: {
+        id: 'eip155:97476:0x742d35cc6634c0532925a3b8d4c9db96c4b5da5e'
+      }
+    }
+  ] as DomainName[]
+};
+
+export const mockMarketListings = {
+  listings: [
+    {
+      id: '0x1',
+      orderId: 'order_1',
+      price: '1000000000000000000',
+      status: 'ACTIVE',
+      createdAt: '1704067200',
+      updatedAt: '1704067200',
+      orderbook: '0xOrderbook1',
+      token: {
+        id: '1',
+        tokenId: '1',
+        name: 'alice.doma',
+        tld: 'doma',
+        owner: {
+          id: 'eip155:97476:0x742d35cc6634c0532925a3b8d4c9db96c4b5da5e'
+        }
+      },
+      seller: {
+        id: 'eip155:97476:0x742d35cc6634c0532925a3b8d4c9db96c4b5da5e'
+      }
+    },
+    {
+      id: '0x2',
+      orderId: 'order_2',
+      price: '2500000000000000000',
+      status: 'ACTIVE',
+      createdAt: '1704153600',
+      updatedAt: '1704153600',
+      orderbook: '0xOrderbook1',
+      token: {
+        id: '2',
+        tokenId: '2',
+        name: 'bob.doma',
+        tld: 'doma',
+        owner: {
+          id: 'eip155:97476:0x8ba1f109551bd432803012645hac136c30c85bcf'
+        }
+      },
+      seller: {
+        id: 'eip155:97476:0x8ba1f109551bd432803012645hac136c30c85bcf'
+      }
+    }
+  ] as DomainListing[]
+};
+
+export const mockUserActivities = {
+  transactions: [
+    {
+      id: 'tx_1',
+      type: 'LISTING_CREATED',
+      from: 'eip155:97476:0x742d35cc6634c0532925a3b8d4c9db96c4b5da5e',
+      to: 'eip155:97476:0x0000000000000000000000000000000000000000',
+      timestamp: '1704067200',
+      txHash: '0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef',
+      blockNumber: '1000000',
+      token: {
+        id: '1',
+        tokenId: '1',
+        name: 'alice.doma',
+        tld: 'doma'
+      },
+      listing: {
+        id: '0x1',
+        orderId: 'order_1',
+        price: '1000000000000000000'
+      }
+    }
+  ] as DomainTransaction[]
+};
 
 export const mockActivities: Activity[] = [
   {

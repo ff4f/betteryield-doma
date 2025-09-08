@@ -1,4 +1,62 @@
 import { GraphQLClient } from 'graphql-request';
+import { toCAIP10 } from './chain';
+
+// Types for Doma subgraph responses
+export interface DomainName {
+  id: string;
+  name: string;
+  tokenId: string;
+  ownedBy: string;
+  registeredAt: string;
+  expiresAt: string;
+  resolver: string;
+  owner: {
+    id: string;
+  };
+}
+
+export interface DomainListing {
+  id: string;
+  orderId: string;
+  price: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+  orderbook: string;
+  token: {
+    id: string;
+    tokenId: string;
+    name: string;
+    tld: string;
+    owner: {
+      id: string;
+    };
+  };
+  seller: {
+    id: string;
+  };
+}
+
+export interface DomainTransaction {
+  id: string;
+  type: string;
+  from: string;
+  to: string;
+  timestamp: string;
+  txHash: string;
+  blockNumber: string;
+  token: {
+    id: string;
+    tokenId: string;
+    name: string;
+    tld: string;
+  };
+  listing?: {
+    id: string;
+    orderId: string;
+    price: string;
+  };
+}
 
 // GraphQL client setup
 const graphqlEndpoint = import.meta.env.VITE_DOMA_GRAPHQL_URL;
@@ -13,159 +71,188 @@ const client = new GraphQLClient(graphqlEndpoint || '', {
   },
 });
 
-// GraphQL queries
+// GraphQL queries for Doma subgraph
+// Portfolio data - fetch domain names owned by user
 const GET_PORTFOLIO_DATA = `
-  query GetPortfolioData($userAddress: String!) {
-    user(id: $userAddress) {
-      id
-      totalValueLocked
-      positions {
-        id
-        amount
-        token {
-          id
-          symbol
-          name
-          decimals
-        }
-        market {
-          id
-          name
-          totalSupply
-          totalBorrow
-          supplyRate
-          borrowRate
-        }
-      }
-      transactions {
-        id
-        type
-        amount
-        timestamp
-        txHash
-        token {
-          id
-          symbol
-          name
-        }
-      }
-    }
-  }
-`;
-
-const GET_MARKET_LISTINGS = `
-  query GetMarketListings($first: Int!, $skip: Int!, $orderBy: String, $orderDirection: String) {
-    markets(first: $first, skip: $skip, orderBy: $orderBy, orderDirection: $orderDirection) {
+  query GetPortfolioData($ownedBy: [String!]!) {
+    names(where: { ownedBy_in: $ownedBy }) {
       id
       name
-      token {
+      tokenId
+      ownedBy
+      registeredAt
+      expiresAt
+      resolver
+      owner {
         id
-        symbol
-        name
-        decimals
       }
-      totalSupply
-      totalBorrow
-      supplyRate
-      borrowRate
-      utilizationRate
-      totalValueLocked
-      createdAt
-      updatedAt
     }
   }
 `;
 
+// Market listings - fetch active domain listings
+const GET_MARKET_LISTINGS = `
+  query GetMarketListings($take: Int!, $tlds: [String!], $createdSince: String) {
+    listings(
+      first: $take
+      where: {
+        status: "ACTIVE"
+        tld_in: $tlds
+        createdAt_gte: $createdSince
+      }
+      orderBy: createdAt
+      orderDirection: desc
+    ) {
+      id
+      orderId
+      price
+      status
+      createdAt
+      updatedAt
+      orderbook
+      token {
+        id
+        tokenId
+        name
+        tld
+        owner {
+          id
+        }
+      }
+      seller {
+        id
+      }
+    }
+  }
+`;
+
+// User activities - fetch user's domain transactions
 const GET_USER_ACTIVITIES = `
   query GetUserActivities($userAddress: String!, $first: Int!, $skip: Int!) {
-    transactions(where: { user: $userAddress }, first: $first, skip: $skip, orderBy: "timestamp", orderDirection: "desc") {
+    transactions(
+      where: { 
+        or: [
+          { from: $userAddress }
+          { to: $userAddress }
+        ]
+      }
+      first: $first
+      skip: $skip
+      orderBy: timestamp
+      orderDirection: desc
+    ) {
       id
       type
-      amount
+      from
+      to
       timestamp
       txHash
       blockNumber
       token {
         id
-        symbol
+        tokenId
         name
-        decimals
+        tld
       }
-      market {
+      listing {
         id
-        name
-      }
-      user {
-        id
+        orderId
+        price
       }
     }
   }
 `;
 
 // API functions
-export const fetchPortfolioData = async (address: string) => {
+export const fetchPortfolioData = async (ownerCAIP10: string): Promise<{ names: DomainName[] }> => {
   if (!graphqlEndpoint) {
     throw new Error('GraphQL endpoint not configured');
   }
 
   try {
+    // Use mocks if enabled
+    if (import.meta.env.VITE_USE_MOCKS === 'true') {
+      const { mockPortfolioData } = await import('../mocks/doma');
+      return mockPortfolioData;
+    }
+
     const data = await client.request(GET_PORTFOLIO_DATA, {
-      userAddress: address.toLowerCase(),
+      ownedBy: [ownerCAIP10],
     });
     return data;
   } catch (error) {
     console.error('Error fetching portfolio data:', error);
-    throw error;
+    // Fallback to empty data instead of throwing
+    return { names: [] as DomainName[] };
   }
 };
 
 export const fetchMarketListings = async (filters: {
-  first?: number;
-  skip?: number;
-  orderBy?: string;
-  orderDirection?: string;
-} = {}) => {
+  take?: number;
+  tlds?: string[];
+  createdSince?: string;
+} = {}): Promise<{ listings: DomainListing[] }> => {
   if (!graphqlEndpoint) {
     throw new Error('GraphQL endpoint not configured');
   }
 
-  const { first = 20, skip = 0, orderBy = 'totalValueLocked', orderDirection = 'desc' } = filters;
-
   try {
+    // Use mocks if enabled
+    if (import.meta.env.VITE_USE_MOCKS === 'true') {
+      const { mockMarketListings } = await import('../mocks/doma');
+      return mockMarketListings;
+    }
+
+    const { take = 50, tlds, createdSince } = filters;
+    
     const data = await client.request(GET_MARKET_LISTINGS, {
-      first,
-      skip,
-      orderBy,
-      orderDirection,
+      take,
+      tlds,
+      createdSince,
     });
     return data;
   } catch (error) {
     console.error('Error fetching market listings:', error);
-    throw error;
+    // Fallback to empty data instead of throwing
+    return { listings: [] as DomainListing[] };
   }
 };
 
-export const fetchUserActivities = async (address: string, options: {
+export const fetchUserActivities = async (ownerCAIP10: string, options: {
   first?: number;
   skip?: number;
-} = {}) => {
+} = {}): Promise<{ transactions: DomainTransaction[] }> => {
   if (!graphqlEndpoint) {
     throw new Error('GraphQL endpoint not configured');
   }
 
-  const { first = 50, skip = 0 } = options;
-
   try {
+    // Use mocks if enabled
+    if (import.meta.env.VITE_USE_MOCKS === 'true') {
+      const { mockUserActivities } = await import('../mocks/doma');
+      return mockUserActivities;
+    }
+
+    const { first = 20, skip = 0 } = options;
+    
     const data = await client.request(GET_USER_ACTIVITIES, {
-      userAddress: address.toLowerCase(),
+      userAddress: ownerCAIP10,
       first,
       skip,
     });
     return data;
   } catch (error) {
     console.error('Error fetching user activities:', error);
-    throw error;
+    // Fallback to empty data instead of throwing
+    return { transactions: [] as DomainTransaction[] };
   }
+};
+
+/**
+ * Helper function to convert EVM address to CAIP-10 for subgraph queries
+ */
+export const addressToCAIP10 = (evmAddress: string): string => {
+  return toCAIP10(evmAddress);
 };
 
 // Helper function to get GraphQL client instance

@@ -7,7 +7,8 @@ import {
   FileText,
   BarChart3,
   Settings,
-  Zap
+  Zap,
+  TestTube
 } from "lucide-react";
 
 import {
@@ -29,6 +30,7 @@ const navigation = [
   { title: "Rebalance", url: "/rebalance", icon: Shuffle },
   { title: "Orders", url: "/orders", icon: FileText },
   { title: "Analytics", url: "/analytics", icon: BarChart3 },
+  { title: "Demo", url: "/demo", icon: TestTube },
   { title: "Settings", url: "/settings", icon: Settings },
 ];
 

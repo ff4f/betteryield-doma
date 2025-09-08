@@ -2,12 +2,10 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useEventsSlice } from "@/store/useEventsSlice";
-import { useWalletSlice } from "@/store/useWalletSlice";
 import { ExternalLink, ArrowUpCircle, ArrowDownCircle, ShoppingCart, X, Bell, Wifi, WifiOff, RefreshCw } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { useEffect, useState, useRef, useCallback } from "react";
-import { pollClient, type PollEvent } from "@/lib/poll";
-import { subgraphClient } from "@/lib/subgraph";
+import { usePollApi, type PollEvent } from "@/lib/poll-api";
 import { getExplorerUrl } from "@/lib/chain";
 
 interface ProofTrayProps {
@@ -27,146 +25,95 @@ const getActivityIcon = (type: string) => {
 
 export const ProofTray = ({ open, onOpenChange }: ProofTrayProps) => {
   const { liveEvents, markAllRead, pushEvent } = useEventsSlice();
-  const { address, connected } = useWalletSlice();
-  const [isConnected, setIsConnected] = useState(false);
+  const [isPolling, setIsPolling] = useState(false);
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null);
-  const wsRef = useRef<WebSocket | null>(null);
-  const pollingRef = useRef<NodeJS.Timeout | null>(null);
   const lastEventTimestamp = useRef<number>(0);
+  
+  const {
+    startPolling,
+    stopPolling,
+    addEventListener,
+    isConnected,
+    address,
+  } = usePollApi();
   
   const recentEvents = liveEvents.slice(0, 20);
 
   // Poll API event handler
-  const handlePollEvent = useCallback((event: PollEvent) => {
-    if (!address) return;
+  const handlePollEvents = useCallback((events: PollEvent[]) => {
+    if (!address || !events.length) return;
     
-    // Convert Poll API event to our event format
-    const newEvent = {
-      id: event.id,
-      type: event.type.replace('_', '').replace(/^(.)/, (match) => match.toUpperCase()) as 'ListingCreated' | 'OfferCreated' | 'Purchased' | 'Cancelled',
-      txHash: event.txHash,
-      ts: event.timestamp,
-      token: {
-        tokenId: event.data.tokenId || event.data.domain?.id || '',
-        name: event.data.name || event.data.domain?.name || '',
-        tld: (event.data.tld || event.data.domain?.tld || '.com') as '.com' | '.xyz' | '.ai' | '.io' | '.org',
-        length: event.data.length || event.data.domain?.length || 0
-      },
-      price: {
-        amount: parseFloat(event.data.price || '0'),
-        currency: (event.data.currency === 'ETH' ? 'WETH' : event.data.currency || 'USDC') as 'USDC' | 'WETH'
-      },
-      explorerUrl: getExplorerUrl('tx', event.txHash)
-    };
-    
-    // Only add if it's newer than our last event
-    if (newEvent.ts > lastEventTimestamp.current) {
-      pushEvent(newEvent);
-      lastEventTimestamp.current = newEvent.ts;
-      setLastUpdate(new Date());
-    }
+    events.forEach(event => {
+      // Convert Poll API event to our event format
+      const newEvent = {
+        id: event.id,
+        type: event.type.replace('_', '').replace(/^(.)/, (match) => match.toUpperCase()) as 'ListingCreated' | 'OfferCreated' | 'Purchased' | 'Cancelled',
+        txHash: event.transactionHash || '',
+        ts: event.timestamp,
+        token: {
+          tokenId: event.metadata?.tokenId || event.metadata?.domain?.id || '',
+          name: event.metadata?.name || event.metadata?.domain?.name || '',
+          tld: (event.metadata?.tld || event.metadata?.domain?.tld || '.com') as '.com' | '.xyz' | '.ai' | '.io' | '.org',
+          length: event.metadata?.length || event.metadata?.domain?.length || 0
+        },
+        price: {
+          amount: parseFloat(event.metadata?.price || '0'),
+          currency: (event.metadata?.currency === 'ETH' ? 'WETH' : event.metadata?.currency || 'USDC') as 'USDC' | 'WETH'
+        },
+        explorerUrl: getExplorerUrl('tx', event.transactionHash || '')
+      };
+      
+      // Only add if it's newer than our last event
+      if (newEvent.ts > lastEventTimestamp.current) {
+        pushEvent(newEvent);
+        lastEventTimestamp.current = newEvent.ts;
+        setLastUpdate(new Date());
+      }
+    });
   }, [address, pushEvent]);
 
   // Poll API connection for real-time events
   useEffect(() => {
-    if (!connected || !address) {
-      setIsConnected(false);
+    if (!isConnected || !address) {
+      setIsPolling(false);
       return;
     }
 
-    const handlerId = `proof_tray_${address}`;
-    
-    const startPolling = async () => {
+    const startPollingEvents = async () => {
       try {
         // Register event handler
-        pollClient.onEvent(handlerId, handlePollEvent);
+          addEventListener(handlePollEvents);
         
         // Start polling
-        await pollClient.startPolling();
-        setIsConnected(true);
+        await startPolling();
+        setIsPolling(true);
         setLastUpdate(new Date());
         
         console.log('Poll API connected for live events');
       } catch (error) {
         console.error('Failed to start Poll API polling:', error);
-        setIsConnected(false);
+        setIsPolling(false);
       }
     };
 
-    startPolling();
+    startPollingEvents();
 
     return () => {
-      pollClient.offEvent(handlerId);
+      stopPolling();
     };
-  }, [connected, address, handlePollEvent]);
+  }, [isConnected, address, handlePollEvents, startPolling, stopPolling, addEventListener]);
 
-  // Subgraph fallback for when Poll API is not available
-  useEffect(() => {
-    if (!connected || !address || isConnected) {
-      if (pollingRef.current) {
-        clearInterval(pollingRef.current);
-        pollingRef.current = null;
-      }
-      return;
-    }
-
-    const pollForUpdates = async () => {
-      try {
-        const activities = await subgraphClient.getActivities({
-          owner: address.toLowerCase(),
-          take: 20,
-          skip: 0,
-          types: ['ListingCreated', 'OfferCreated', 'Purchased', 'Cancelled']
-        });
-        
-        // Filter for new activities since last update
-        const newActivities = activities.filter(activity => 
-          activity.timestamp > lastEventTimestamp.current
-        );
-       
-        if (newActivities.length > 0) {
-           newActivities.forEach(activity => {
-             const event = {
-               id: activity.id,
-               type: activity.type as 'ListingCreated' | 'OfferCreated' | 'Purchased' | 'Cancelled',
-               txHash: activity.txHash,
-               ts: activity.timestamp,
-               token: {
-                  tokenId: activity.token?.tokenId || '',
-                  name: activity.token?.name || '',
-                  tld: (activity.token?.tld || '.com') as '.com' | '.xyz' | '.ai' | '.io' | '.org',
-                  length: activity.token?.length || 0
-                },
-               price: {
-                  amount: activity.price?.amount || 0,
-                  currency: (activity.price?.currency === 'DOMA' ? 'WETH' : activity.price?.currency || 'USDC') as 'USDC' | 'WETH'
-                },
-               explorerUrl: getExplorerUrl('tx', activity.txHash)
-             };
-             pushEvent(event);
-           });
-          
-          lastEventTimestamp.current = Math.max(...newActivities.map(a => a.timestamp));
-          setLastUpdate(new Date());
-        }
-      } catch (error) {
-        console.error('Error polling for updates:', error);
-      }
-    };
-
-    // Poll every 15 seconds as fallback
-    pollingRef.current = setInterval(pollForUpdates, 15000);
+  // Manual refresh function
+  const handleRefresh = useCallback(async () => {
+    if (!address) return;
     
-    // Initial poll
-    pollForUpdates();
-
-    return () => {
-      if (pollingRef.current) {
-        clearInterval(pollingRef.current);
-        pollingRef.current = null;
-      }
-    };
-  }, [connected, address, isConnected, pushEvent]);
+    try {
+      setLastUpdate(new Date());
+      console.log('Manual refresh triggered');
+    } catch (error) {
+      console.error('Error during manual refresh:', error);
+    }
+  }, [address]);
 
   const handleOpenChange = (isOpen: boolean) => {
     if (!isOpen) {
@@ -182,8 +129,8 @@ export const ProofTray = ({ open, onOpenChange }: ProofTrayProps) => {
           <SheetTitle className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               Live Events
-              {connected ? (
-                isConnected ? (
+              {isConnected ? (
+                isPolling ? (
                   <Wifi className="h-4 w-4 text-success" />
                 ) : (
                   <WifiOff className="h-4 w-4 text-warning" />
@@ -191,6 +138,14 @@ export const ProofTray = ({ open, onOpenChange }: ProofTrayProps) => {
               ) : null}
             </div>
             <div className="flex items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleRefresh}
+                className="h-6 px-2"
+              >
+                <RefreshCw className="h-3 w-3" />
+              </Button>
               <Badge variant="demo">{recentEvents.length} recent</Badge>
               {lastUpdate && (
                 <span className="text-xs text-muted-foreground">
