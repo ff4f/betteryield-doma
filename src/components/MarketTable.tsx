@@ -10,12 +10,18 @@ import {
 } from "@/components/ui/table";
 import { useListingsQuery } from "@/hooks/useListingsQuery";
 import { useRebalanceSlice } from "@/store/useRebalanceSlice";
-import { Eye, ExternalLink, Plus } from "lucide-react";
+import { orderbookSDK } from "@/lib/orderbook";
+import { useAccount, useWalletClient } from "wagmi";
+import { Eye, ExternalLink, Plus, ShoppingCart } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
+import { useState } from "react";
 
 export const MarketTable = () => {
   const { data, isLoading } = useListingsQuery();
   const { setSuggestedBuys, suggestedBuys } = useRebalanceSlice();
+  const { address } = useAccount();
+  const { data: walletClient } = useWalletClient();
+  const [buyingListingId, setBuyingListingId] = useState<string | null>(null);
 
   const addToPlan = (listing: any) => {
     const newBuy = {
@@ -27,6 +33,29 @@ export const MarketTable = () => {
       reason: "Added from market view"
     };
     setSuggestedBuys([...suggestedBuys, newBuy]);
+  };
+
+  const handleBuyListing = async (listing: any) => {
+    if (!address || !walletClient) {
+      console.error('Wallet not connected');
+      return;
+    }
+
+    setBuyingListingId(listing.id);
+    try {
+      const result = await orderbookSDK.buyListing(
+        {
+          listingId: listing.id,
+          maxPrice: listing.price.amount
+        },
+        walletClient
+      );
+      console.log('Buy listing successful:', result);
+    } catch (error) {
+      console.error('Buy listing failed:', error);
+    } finally {
+      setBuyingListingId(null);
+    }
   };
 
   if (isLoading) {
@@ -59,7 +88,14 @@ export const MarketTable = () => {
           {data?.data.map((listing) => (
             <TableRow key={listing.id}>
               <TableCell className="font-medium">
-                {listing.token.name}
+                <div className="flex items-center gap-3">
+                  <img
+                    src="/placeholder.svg"
+                    alt={listing.token.name}
+                    className="h-8 w-8 rounded-md border object-cover"
+                  />
+                  <span>{listing.token.name}</span>
+                </div>
               </TableCell>
               <TableCell>
                 <Badge variant="outline">{listing.token.tld}</Badge>
@@ -96,6 +132,15 @@ export const MarketTable = () => {
                   >
                     <Plus className="h-4 w-4 mr-1" />
                     Add to Plan
+                  </Button>
+                  <Button 
+                    variant="default" 
+                    size="sm"
+                    onClick={() => handleBuyListing(listing)}
+                    disabled={buyingListingId === listing.id}
+                  >
+                    <ShoppingCart className="h-4 w-4 mr-1" />
+                    {buyingListingId === listing.id ? 'Buying...' : 'Buy Now'}
                   </Button>
                 </div>
               </TableCell>

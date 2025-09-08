@@ -3,10 +3,12 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useEventsSlice } from "@/store/useEventsSlice";
 import { useWalletSlice } from "@/store/useWalletSlice";
-import { ExternalLink, ArrowUpCircle, ArrowDownCircle, ShoppingCart, X, Bell, Wifi, WifiOff } from "lucide-react";
+import { ExternalLink, ArrowUpCircle, ArrowDownCircle, ShoppingCart, X, Bell, Wifi, WifiOff, RefreshCw } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
-import { useEffect, useState, useRef } from "react";
-import { createWebSocketConnection, fetchUserActivities } from "@/lib/graphql";
+import { useEffect, useState, useRef, useCallback } from "react";
+import { pollClient, type PollEvent } from "@/lib/poll";
+import { subgraphClient } from "@/lib/subgraph";
+import { getExplorerUrl } from "@/lib/chain";
 
 interface ProofTrayProps {
   open: boolean;
@@ -34,126 +36,71 @@ export const ProofTray = ({ open, onOpenChange }: ProofTrayProps) => {
   
   const recentEvents = liveEvents.slice(0, 20);
 
-  // WebSocket connection for real-time events
+  // Poll API event handler
+  const handlePollEvent = useCallback((event: PollEvent) => {
+    if (!address) return;
+    
+    // Convert Poll API event to our event format
+    const newEvent = {
+      id: event.id,
+      type: event.type.replace('_', '').replace(/^(.)/, (match) => match.toUpperCase()) as 'ListingCreated' | 'OfferCreated' | 'Purchased' | 'Cancelled',
+      txHash: event.txHash,
+      ts: event.timestamp,
+      token: {
+        tokenId: event.data.tokenId || event.data.domain?.id || '',
+        name: event.data.name || event.data.domain?.name || '',
+        tld: (event.data.tld || event.data.domain?.tld || '.com') as '.com' | '.xyz' | '.ai' | '.io' | '.org',
+        length: event.data.length || event.data.domain?.length || 0
+      },
+      price: {
+        amount: parseFloat(event.data.price || '0'),
+        currency: (event.data.currency === 'ETH' ? 'WETH' : event.data.currency || 'USDC') as 'USDC' | 'WETH'
+      },
+      explorerUrl: getExplorerUrl('tx', event.txHash)
+    };
+    
+    // Only add if it's newer than our last event
+    if (newEvent.ts > lastEventTimestamp.current) {
+      pushEvent(newEvent);
+      lastEventTimestamp.current = newEvent.ts;
+      setLastUpdate(new Date());
+    }
+  }, [address, pushEvent]);
+
+  // Poll API connection for real-time events
   useEffect(() => {
     if (!connected || !address) {
-      if (wsRef.current) {
-        wsRef.current.close();
-        wsRef.current = null;
-      }
       setIsConnected(false);
       return;
     }
 
-    const connectWebSocket = () => {
+    const handlerId = `proof_tray_${address}`;
+    
+    const startPolling = async () => {
       try {
-        const ws = createWebSocketConnection();
-        wsRef.current = ws;
-
-        ws.onopen = () => {
-          console.log('WebSocket connected for live events');
-          setIsConnected(true);
-          setLastUpdate(new Date());
-          
-          // Subscribe to user-specific events
-          ws.send(JSON.stringify({
-            type: 'subscribe',
-            payload: {
-              query: `
-                subscription {
-                  transactionAdded(where: { user: "${address.toLowerCase()}" }) {
-                    id
-                    hash
-                    type
-                    timestamp
-                    user {
-                      id
-                    }
-                    domain {
-                      id
-                      name
-                      tld
-                      length
-                    }
-                    price
-                    currency
-                  }
-                }
-              `
-            }
-          }));
-        };
-
-        ws.onmessage = (event) => {
-          try {
-            const data = JSON.parse(event.data);
-            if (data.type === 'data' && data.payload?.data?.transactionAdded) {
-              const tx = data.payload.data.transactionAdded;
-              
-              // Convert to our event format
-              const newEvent = {
-                id: tx.id,
-                type: tx.type as 'ListingCreated' | 'OfferCreated' | 'Purchased' | 'Cancelled',
-                txHash: tx.hash,
-                ts: parseInt(tx.timestamp) * 1000,
-                token: {
-                   tokenId: tx.domain.id,
-                   name: tx.domain.name,
-                   tld: tx.domain.tld as '.com' | '.xyz' | '.ai' | '.io' | '.org',
-                   length: tx.domain.length
-                 },
-                price: {
-                   amount: parseFloat(tx.price),
-                   currency: tx.currency === 'ETH' ? 'WETH' : tx.currency as 'USDC' | 'WETH'
-                 },
-                explorerUrl: `https://explorer-testnet.doma.xyz/tx/${tx.hash}`
-              };
-              
-              // Only add if it's newer than our last event
-              if (newEvent.ts > lastEventTimestamp.current) {
-                pushEvent(newEvent);
-                lastEventTimestamp.current = newEvent.ts;
-                setLastUpdate(new Date());
-              }
-            }
-          } catch (err) {
-            console.error('Error parsing WebSocket message:', err);
-          }
-        };
-
-        ws.onerror = (error) => {
-          console.error('WebSocket error:', error);
-          setIsConnected(false);
-        };
-
-        ws.onclose = () => {
-          console.log('WebSocket disconnected');
-          setIsConnected(false);
-          
-          // Attempt to reconnect after 5 seconds
-          setTimeout(() => {
-            if (connected && address) {
-              connectWebSocket();
-            }
-          }, 5000);
-        };
+        // Register event handler
+        pollClient.onEvent(handlerId, handlePollEvent);
+        
+        // Start polling
+        await pollClient.startPolling();
+        setIsConnected(true);
+        setLastUpdate(new Date());
+        
+        console.log('Poll API connected for live events');
       } catch (error) {
-        console.error('Failed to create WebSocket connection:', error);
+        console.error('Failed to start Poll API polling:', error);
         setIsConnected(false);
       }
     };
 
-    connectWebSocket();
+    startPolling();
 
     return () => {
-      if (wsRef.current) {
-        wsRef.current.close();
-        wsRef.current = null;
-      }
+      pollClient.offEvent(handlerId);
     };
-  }, [connected, address, pushEvent]);
+  }, [connected, address, handlePollEvent]);
 
-  // Polling fallback for when WebSocket is not available
+  // Subgraph fallback for when Poll API is not available
   useEffect(() => {
     if (!connected || !address || isConnected) {
       if (pollingRef.current) {
@@ -164,29 +111,42 @@ export const ProofTray = ({ open, onOpenChange }: ProofTrayProps) => {
     }
 
     const pollForUpdates = async () => {
-       try {
-         const activities = await fetchUserActivities(address);
-         
-         // Filter for new activities since last update
-         const newActivities = (activities as any[]).filter(activity => 
-           activity.ts > lastEventTimestamp.current
-         );
+      try {
+        const activities = await subgraphClient.getActivities({
+          owner: address.toLowerCase(),
+          take: 20,
+          skip: 0,
+          types: ['ListingCreated', 'OfferCreated', 'Purchased', 'Cancelled']
+        });
         
+        // Filter for new activities since last update
+        const newActivities = activities.filter(activity => 
+          activity.timestamp > lastEventTimestamp.current
+        );
+       
         if (newActivities.length > 0) {
-          newActivities.forEach(activity => {
-            const event = {
-              id: activity.id,
-              type: activity.type,
-              txHash: activity.txHash,
-              ts: activity.ts,
-              token: activity.token,
-              price: activity.price,
-              explorerUrl: activity.explorerUrl
-            };
-            pushEvent(event);
-          });
+           newActivities.forEach(activity => {
+             const event = {
+               id: activity.id,
+               type: activity.type as 'ListingCreated' | 'OfferCreated' | 'Purchased' | 'Cancelled',
+               txHash: activity.txHash,
+               ts: activity.timestamp,
+               token: {
+                  tokenId: activity.token?.tokenId || '',
+                  name: activity.token?.name || '',
+                  tld: (activity.token?.tld || '.com') as '.com' | '.xyz' | '.ai' | '.io' | '.org',
+                  length: activity.token?.length || 0
+                },
+               price: {
+                  amount: activity.price?.amount || 0,
+                  currency: (activity.price?.currency === 'DOMA' ? 'WETH' : activity.price?.currency || 'USDC') as 'USDC' | 'WETH'
+                },
+               explorerUrl: getExplorerUrl('tx', activity.txHash)
+             };
+             pushEvent(event);
+           });
           
-          lastEventTimestamp.current = Math.max(...newActivities.map(a => a.ts));
+          lastEventTimestamp.current = Math.max(...newActivities.map(a => a.timestamp));
           setLastUpdate(new Date());
         }
       } catch (error) {
@@ -194,8 +154,8 @@ export const ProofTray = ({ open, onOpenChange }: ProofTrayProps) => {
       }
     };
 
-    // Poll every 10 seconds
-    pollingRef.current = setInterval(pollForUpdates, 10000);
+    // Poll every 15 seconds as fallback
+    pollingRef.current = setInterval(pollForUpdates, 15000);
     
     // Initial poll
     pollForUpdates();

@@ -7,6 +7,8 @@ import { BacktestResults } from "@/components/BacktestResults";
 import { PortfolioSkeleton, ErrorState } from "@/components/LoadingStates";
 import { usePortfolioQuery } from "@/hooks/usePortfolioQuery";
 import { usePoller } from "@/hooks/usePoller";
+import { orderbookSDK } from "@/lib/orderbook";
+import { useAccount, useWalletClient } from "wagmi";
 import { 
   TrendingUp, 
   TrendingDown, 
@@ -17,10 +19,26 @@ import {
 } from "lucide-react";
 
 export default function Portfolio() {
+  const { address } = useAccount();
+  const { data: walletClient } = useWalletClient();
   const { data: portfolio, isLoading, error } = usePortfolioQuery();
   
   // Start the event poller
   usePoller();
+
+  const handleListDomain = async (tokenId: string, price: number) => {
+    if (!address || !walletClient) return;
+    
+    try {
+      await orderbookSDK.createListing({
+        tokenId,
+        price,
+        currency: 'WETH'
+      }, walletClient);
+    } catch (error) {
+      console.error('Failed to list domain:', error);
+    }
+  };
 
   if (isLoading) {
     return <PortfolioSkeleton />;
@@ -167,8 +185,12 @@ export default function Portfolio() {
                       <p className="text-xs text-muted-foreground">Est. Value</p>
                     </div>
                     
-                    <Button variant="ghost" size="sm">
-                      <Eye className="h-4 w-4" />
+                    <Button 
+                      variant="ghost" 
+                      size="sm"
+                      onClick={() => handleListDomain(holding.tokenId, Math.random() * 5000 + 1000)}
+                    >
+                      <ExternalLink className="h-4 w-4" />
                     </Button>
                   </div>
                 </div>

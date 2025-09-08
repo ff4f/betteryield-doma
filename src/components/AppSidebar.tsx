@@ -5,6 +5,7 @@ import {
   Store,
   Shuffle,
   FileText,
+  BarChart3,
   Settings,
   Zap
 } from "lucide-react";
@@ -27,6 +28,7 @@ const navigation = [
   { title: "Market", url: "/market", icon: Store },
   { title: "Rebalance", url: "/rebalance", icon: Shuffle },
   { title: "Orders", url: "/orders", icon: FileText },
+  { title: "Analytics", url: "/analytics", icon: BarChart3 },
   { title: "Settings", url: "/settings", icon: Settings },
 ];
 
